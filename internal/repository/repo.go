@@ -391,7 +391,7 @@ func (r *Repo) LogActivity(ctx context.Context, aytoID, ciudadanoID int64, accio
 	return err
 }
 
-func (r *Repo) ListActivityLog(ctx context.Context, aytoID string, limit int) ([]model.ActivityLog, error) {
+func (r *Repo) ListActivityLog(ctx context.Context, aytoID int64, limit int) ([]model.ActivityLog, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, ayuntamiento_id, ciudadano_id, accion, COALESCE(detalle,''), created_at
 		FROM activity_log WHERE ayuntamiento_id = $1
@@ -522,6 +522,191 @@ func (r *Repo) ListImprovementLog(ctx context.Context, aytoID int64) ([]model.Im
 		logs = append(logs, l)
 	}
 	return logs, nil
+}
+
+// ---- Provincia ----
+
+func (r *Repo) ListProvincias(ctx context.Context) ([]model.Provincia, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, nombre, created_at FROM provincia ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ps []model.Provincia
+	for rows.Next() {
+		var p model.Provincia
+		if err := rows.Scan(&p.ID, &p.Nombre, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		ps = append(ps, p)
+	}
+	return ps, nil
+}
+
+// ---- Municipio ----
+
+func (r *Repo) SearchMunicipios(ctx context.Context, query, provinciaID string) ([]model.Municipio, error) {
+	var where string
+	var args []interface{}
+	argIdx := 1
+
+	if query != "" {
+		where = fmt.Sprintf("m.nombre ILIKE $%d", argIdx)
+		args = append(args, "%"+query+"%")
+		argIdx++
+	}
+	if provinciaID != "" {
+		if where != "" {
+			where += " AND "
+		}
+		where = fmt.Sprintf("m.provincia_id = $%d", argIdx)
+		args = append(args, provinciaID)
+		argIdx++
+	}
+
+	sql := `SELECT m.id, m.provincia_id, m.nombre, m.created_at FROM municipio m`
+	if where != "" {
+		sql += " WHERE " + where
+	}
+	sql += " ORDER BY m.nombre LIMIT 50"
+
+	rows, err := r.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ms []model.Municipio
+	for rows.Next() {
+		var m model.Municipio
+		if err := rows.Scan(&m.ID, &m.ProvinciaID, &m.Nombre, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		ms = append(ms, m)
+	}
+	return ms, nil
+}
+
+func (r *Repo) GetProvinciaByID(ctx context.Context, id string) (*model.Provincia, error) {
+	p := &model.Provincia{}
+	err := r.pool.QueryRow(ctx, `SELECT id, nombre, created_at FROM provincia WHERE id = $1`, id).
+		Scan(&p.ID, &p.Nombre, &p.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (r *Repo) ListMunicipiosByProvincia(ctx context.Context, provinciaID string) ([]model.Municipio, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, provincia_id, nombre, created_at FROM municipio WHERE provincia_id = $1 ORDER BY nombre`, provinciaID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ms []model.Municipio
+	for rows.Next() {
+		var m model.Municipio
+		if err := rows.Scan(&m.ID, &m.ProvinciaID, &m.Nombre, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		ms = append(ms, m)
+	}
+	return ms, nil
+}
+
+// ---- Super Admin ----
+
+func (r *Repo) ListAllAyuntamientos(ctx context.Context) ([]model.Ayuntamiento, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, nombre, cif, COALESCE(email,''), COALESCE(telefono,''), COALESCE(direccion,''), activo, created_at, updated_at FROM ayuntamiento ORDER BY nombre`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var as []model.Ayuntamiento
+	for rows.Next() {
+		var a model.Ayuntamiento
+		if err := rows.Scan(&a.ID, &a.Nombre, &a.CIF, &a.Email, &a.Telefono, &a.Direccion, &a.Activo, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, err
+		}
+		as = append(as, a)
+	}
+	return as, nil
+}
+
+func (r *Repo) CreateAyuntamiento(ctx context.Context, a *model.Ayuntamiento) error {
+	return r.pool.QueryRow(ctx, `
+		INSERT INTO ayuntamiento (nombre, cif, email, telefono, direccion) VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, activo, created_at, updated_at
+	`, a.Nombre, a.CIF, a.Email, a.Telefono, a.Direccion).Scan(&a.ID, &a.Activo, &a.CreatedAt, &a.UpdatedAt)
+}
+
+func (r *Repo) UpdateAyuntamiento(ctx context.Context, a *model.Ayuntamiento) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE ayuntamiento SET nombre=COALESCE(NULLIF($1,''),nombre), cif=COALESCE(NULLIF($2,''),cif),
+		       email=COALESCE(NULLIF($3,''),email), telefono=$4, activo=COALESCE($5,activo), updated_at=NOW()
+		WHERE id=$6
+	`, a.Nombre, a.CIF, a.Email, a.Telefono, a.Activo, a.ID)
+	return err
+}
+
+func (r *Repo) CountAdmins(ctx context.Context, aytoID int64) (int, error) {
+	var c int
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ciudadano WHERE ayuntamiento_id=$1 AND role='admin'`, aytoID).Scan(&c)
+	return c, err
+}
+
+func (r *Repo) CountCiudadanos(ctx context.Context, aytoID int64) (int, error) {
+	var c int
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ciudadano WHERE ayuntamiento_id=$1 AND role='ciudadano'`, aytoID).Scan(&c)
+	return c, err
+}
+
+func (r *Repo) AllCiudadanos(ctx context.Context) ([]model.Ciudadano, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, ayuntamiento_id, nombre, apellidos, email, '', role, COALESCE(telefono,''), COALESCE(direccion,''), COALESCE(fecha_nacimiento::text,''), created_at, updated_at FROM ciudadano ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cs []model.Ciudadano
+	for rows.Next() {
+		var c model.Ciudadano
+		if err := rows.Scan(&c.ID, &c.AyuntamientoID, &c.Nombre, &c.Apellidos, &c.Email, &c.PasswordHash, &c.Role, &c.Telefono, &c.Direccion, &c.FechaNacimiento, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		cs = append(cs, c)
+	}
+	return cs, nil
+}
+
+func (r *Repo) UpdateUserRole(ctx context.Context, userID int64, role string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE ciudadano SET role=$1, updated_at=NOW() WHERE id=$2`, role, userID)
+	return err
+}
+
+func (r *Repo) DeleteCiudadano(ctx context.Context, id int64) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM ciudadano WHERE id=$1`, id)
+	return err
+}
+
+func (r *Repo) GlobalStats(ctx context.Context) (map[string]int64, error) {
+	stats := make(map[string]int64)
+	var totalAyuntamientos int64
+	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ayuntamiento`).Scan(&totalAyuntamientos)
+	stats["total_ayuntamientos"] = totalAyuntamientos
+	var activos int64
+	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ayuntamiento WHERE activo=true`).Scan(&activos)
+	stats["ayuntamientos_activos"] = activos
+	stats["ayuntamientos_inactivos"] = totalAyuntamientos - activos
+	var totalCiudadanos int64
+	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ciudadano`).Scan(&totalCiudadanos)
+	stats["total_ciudadanos"] = totalCiudadanos
+	var totalAdmins int64
+	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ciudadano WHERE role='admin'`).Scan(&totalAdmins)
+	stats["total_admins"] = totalAdmins
+	var totalSuper int64
+	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM ciudadano WHERE role='super_admin'`).Scan(&totalSuper)
+	stats["total_super_admins"] = totalSuper
+	return stats, nil
 }
 
 // ---- Health ----

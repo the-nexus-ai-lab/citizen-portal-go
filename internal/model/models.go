@@ -106,6 +106,21 @@ type Respuesta struct {
 	RespuestaJSON string `json:"respuestaJson,omitempty" db:"respuesta_json"`
 }
 
+// ---- Provincia (Spanish Province) ----
+type Provincia struct {
+	ID        string    `json:"id" db:"id"`
+	Nombre    string    `json:"nombre" db:"nombre"`
+	CreatedAt time.Time `json:"createdAt" db:"created_at"`
+}
+
+// ---- Municipio (Spanish Municipality) ----
+type Municipio struct {
+	ID          string    `json:"id" db:"id"`
+	ProvinciaID string    `json:"provinciaId" db:"provincia_id"`
+	Nombre      string    `json:"nombre" db:"nombre"`
+	CreatedAt   time.Time `json:"createdAt" db:"created_at"`
+}
+
 // ---- Presupuesto (Budget) ----
 type Presupuesto struct {
 	ID             int64     `json:"id" db:"id"`

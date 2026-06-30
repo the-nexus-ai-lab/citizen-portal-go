@@ -76,6 +76,11 @@ func main() {
 	r.Post("/api/auth/register", h.Register)
 	r.Post("/api/auth/login", h.Login)
 
+	// Municipios y Provincias (public)
+	r.Get("/api/municipios/provincias", h.ListProvincias)
+	r.Get("/api/municipios", h.SearchMunicipios)
+	r.Get("/api/municipios/provincia/{provinciaId}", h.GetProvinciaConMunicipios)
+
 	// Ayuntamientos (public)
 	r.Get("/api/ayuntamientos", h.ListAyuntamientos)
 
@@ -110,7 +115,20 @@ func main() {
 		r.Patch("/api/admin/peticiones/{id}/estado", h.UpdateStatus)
 	})
 
-	// Budget
+	// Super Admin
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.RequireAuth)
+		r.Get("/api/superadmin/dashboard", h.SuperAdminDashboard)
+		r.Get("/api/superadmin/ayuntamientos", h.SuperAdminListAyuntamientos)
+		r.Post("/api/superadmin/ayuntamientos", h.SuperAdminCreateAyuntamiento)
+		r.Patch("/api/superadmin/ayuntamientos/{id}", h.SuperAdminUpdateAyuntamiento)
+		r.Get("/api/superadmin/usuarios", h.SuperAdminListAllUsers)
+		r.Get("/api/superadmin/ayuntamientos/{id}/usuarios", h.SuperAdminListUsersByAyto)
+		r.Patch("/api/superadmin/usuarios/{id}/rol", h.SuperAdminAssignRole)
+		r.Delete("/api/superadmin/usuarios/{id}", h.SuperAdminDeleteUser)
+	})
+
+	// Budget (public, unauthed)
 	r.Get("/api/budget", h.GetBudget)
 
 	// Chat

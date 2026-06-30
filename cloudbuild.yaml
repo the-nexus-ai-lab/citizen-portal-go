@@ -1,0 +1,48 @@
+# Google Cloud Build configuration
+# Triggers automatically on git push to main branch
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/citizen-portal-go:$COMMIT_SHA'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/citizen-portal-go:latest'
+      - '.'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/citizen-portal-go:$COMMIT_SHA'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/citizen-portal-go:latest'
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'citizen-portal-go'
+      - '--image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/citizen-portal-go:$COMMIT_SHA'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--allow-unauthenticated'
+      - '--min-instances=0'
+      - '--max-instances=10'
+      - '--cpu=1'
+      - '--memory=256Mi'
+      - '--concurrency=80'
+      - '--timeout=300'
+      - '--set-secrets=DATABASE_URL=citizen-portal-db-url:latest'
+      - '--set-secrets=JWT_SECRET=citizen-portal-jwt-secret:latest'
+      - '--update-env-vars=DEEPSEEK_API_KEY=${_DEEPSEEK_API_KEY},GEMINI_API_KEY=${_GEMINI_API_KEY},ENVIRONMENT=production'
+
+substitutions:
+  _REGION: europe-west1
+  _DEEPSEEK_API_KEY: ''
+  _GEMINI_API_KEY: ''
+
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: 'CLOUD_LOGGING_ONLY'
+
+timeout: 600s

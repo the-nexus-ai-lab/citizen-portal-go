@@ -101,3 +101,101 @@ func (s *PetitionService) AdminDashboard(ctx context.Context, aytoID int64) (*mo
 func (s *PetitionService) ListCitizens(ctx context.Context, aytoID int64, page, size int) (interface{}, int64, error) {
 	return s.repo.ListCiudadanos(ctx, aytoID, page, size)
 }
+
+// ---- Municipios ----
+
+func (s *PetitionService) ListProvincias(ctx context.Context) ([]model.Provincia, error) {
+	return s.repo.ListProvincias(ctx)
+}
+
+func (s *PetitionService) SearchMunicipios(ctx context.Context, q, provinciaID string) ([]model.Municipio, error) {
+	return s.repo.SearchMunicipios(ctx, q, provinciaID)
+}
+
+func (s *PetitionService) GetProvinciaByID(ctx context.Context, id string) (*model.Provincia, error) {
+	return s.repo.GetProvinciaByID(ctx, id)
+}
+
+func (s *PetitionService) ListMunicipiosByProvincia(ctx context.Context, provinciaID string) ([]model.Municipio, error) {
+	return s.repo.ListMunicipiosByProvincia(ctx, provinciaID)
+}
+
+// ---- Super Admin ----
+
+func (s *PetitionService) GlobalStats(ctx context.Context) (map[string]int64, error) {
+	return s.repo.GlobalStats(ctx)
+}
+
+func (s *PetitionService) ListAllAyuntamientos(ctx context.Context) ([]map[string]interface{}, error) {
+	aytos, err := s.repo.ListAllAyuntamientos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var result []map[string]interface{}
+	for _, a := range aytos {
+		admins, _ := s.repo.CountAdmins(ctx, a.ID)
+		ciudadanos, _ := s.repo.CountCiudadanos(ctx, a.ID)
+		result = append(result, map[string]interface{}{
+			"id":         a.ID,
+			"nombre":     a.Nombre,
+			"cif":        a.CIF,
+			"activo":     a.Activo,
+			"email":      a.Email,
+			"telefono":   a.Telefono,
+			"admins":     admins,
+			"ciudadanos": ciudadanos,
+		})
+	}
+	return result, nil
+}
+
+func (s *PetitionService) CreateAyuntamiento(ctx context.Context, nombre, cif, email, telefono string) (*model.Ayuntamiento, error) {
+	a := &model.Ayuntamiento{Nombre: nombre, CIF: cif, Email: email, Telefono: telefono}
+	if err := s.repo.CreateAyuntamiento(ctx, a); err != nil {
+		return nil, err
+	}
+	return s.repo.GetAyuntamientoByID(ctx, a.ID)
+}
+
+func (s *PetitionService) UpdateAyuntamiento(ctx context.Context, id int64, nombre *string, activo *bool, email, telefono *string) (*model.Ayuntamiento, error) {
+	a, err := s.repo.GetAyuntamientoByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if nombre != nil {
+		a.Nombre = *nombre
+	}
+	if activo != nil {
+		a.Activo = *activo
+	}
+	if email != nil {
+		a.Email = *email
+	}
+	if telefono != nil {
+		a.Telefono = *telefono
+	}
+	if err := s.repo.UpdateAyuntamiento(ctx, a); err != nil {
+		return nil, err
+	}
+	return s.repo.GetAyuntamientoByID(ctx, id)
+}
+
+func (s *PetitionService) ListAllUsers(ctx context.Context) ([]model.Ciudadano, error) {
+	return s.repo.AllCiudadanos(ctx)
+}
+
+func (s *PetitionService) ListUsersByAyuntamiento(ctx context.Context, aytoID int64) ([]model.Ciudadano, error) {
+	users, _, err := s.repo.ListCiudadanos(ctx, aytoID, 0, 1000)
+	return users, err
+}
+
+func (s *PetitionService) AssignRole(ctx context.Context, userID int64, role string) (*model.Ciudadano, error) {
+	if err := s.repo.UpdateUserRole(ctx, userID, role); err != nil {
+		return nil, err
+	}
+	return s.repo.GetCiudadanoByID(ctx, userID)
+}
+
+func (s *PetitionService) DeleteUser(ctx context.Context, userID int64) error {
+	return s.repo.DeleteCiudadano(ctx, userID)
+}

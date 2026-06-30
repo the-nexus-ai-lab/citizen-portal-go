@@ -511,6 +511,191 @@ func (h *Handler) PreviewPeticion(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ─── 11. Municipios ───
+
+func (h *Handler) ListProvincias(w http.ResponseWriter, r *http.Request) {
+	list, err := h.p.ListProvincias(r.Context())
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "error loading provinces")
+		return
+	}
+	if list == nil {
+		list = []model.Provincia{}
+	}
+	jsonOK(w, list)
+}
+
+func (h *Handler) SearchMunicipios(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	provinciaID := r.URL.Query().Get("provinciaId")
+	list, err := h.p.SearchMunicipios(r.Context(), q, provinciaID)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "error searching municipalities")
+		return
+	}
+	if list == nil {
+		list = []model.Municipio{}
+	}
+	jsonOK(w, list)
+}
+
+func (h *Handler) GetProvinciaConMunicipios(w http.ResponseWriter, r *http.Request) {
+	provinciaID := chi.URLParam(r, "provinciaId")
+	prov, err := h.p.GetProvinciaByID(r.Context(), provinciaID)
+	if err != nil {
+		jsonErr(w, http.StatusNotFound, "province not found")
+		return
+	}
+	municipios, err := h.p.ListMunicipiosByProvincia(r.Context(), provinciaID)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "error loading municipalities")
+		return
+	}
+	jsonOK(w, map[string]interface{}{
+		"provincia":  map[string]string{"id": prov.ID, "nombre": prov.Nombre},
+		"municipios": municipios,
+	})
+}
+
+// ─── 12. Super Admin ───
+
+func (h *Handler) SuperAdminDashboard(w http.ResponseWriter, r *http.Request) {
+	stats, err := h.p.GlobalStats(r.Context())
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonOK(w, stats)
+}
+
+func (h *Handler) SuperAdminListAyuntamientos(w http.ResponseWriter, r *http.Request) {
+	list, err := h.p.ListAllAyuntamientos(r.Context())
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []map[string]interface{}{}
+	}
+	jsonOK(w, list)
+}
+
+func (h *Handler) SuperAdminCreateAyuntamiento(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Nombre   string `json:"nombre"`
+		CIF      string `json:"cif"`
+		Email    string `json:"email,omitempty"`
+		Telefono string `json:"telefono,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Nombre == "" || body.CIF == "" {
+		jsonErr(w, http.StatusBadRequest, "nombre and cif required")
+		return
+	}
+	a, err := h.p.CreateAyuntamiento(r.Context(), body.Nombre, body.CIF, body.Email, body.Telefono)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonOK(w, a)
+}
+
+func (h *Handler) SuperAdminUpdateAyuntamiento(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	var body struct {
+		Nombre   *string `json:"nombre"`
+		Activo   *bool   `json:"activo"`
+		Email    *string `json:"email"`
+		Telefono *string `json:"telefono"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	a, err := h.p.UpdateAyuntamiento(r.Context(), id, body.Nombre, body.Activo, body.Email, body.Telefono)
+	if err != nil {
+		jsonErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	jsonOK(w, a)
+}
+
+func (h *Handler) SuperAdminListAllUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := h.p.ListAllUsers(r.Context())
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if users == nil {
+		users = []model.Ciudadano{}
+	}
+	jsonOK(w, users)
+}
+
+func (h *Handler) SuperAdminListUsersByAyto(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	users, err := h.p.ListUsersByAyuntamiento(r.Context(), id)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if users == nil {
+		users = []model.Ciudadano{}
+	}
+	jsonOK(w, users)
+}
+
+func (h *Handler) SuperAdminAssignRole(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	var body struct {
+		Rol string `json:"rol"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Rol == "" {
+		jsonErr(w, http.StatusBadRequest, "rol required")
+		return
+	}
+	validRoles := map[string]bool{"CITIZEN": true, "ADMIN": true, "SUPER_ADMIN": true, "ciudadano": true, "admin": true, "super_admin": true}
+	if !validRoles[body.Rol] {
+		jsonErr(w, http.StatusBadRequest, "invalid role")
+		return
+	}
+	user, err := h.p.AssignRole(r.Context(), id, body.Rol)
+	if err != nil {
+		jsonErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	jsonOK(w, map[string]interface{}{
+		"id":     user.ID,
+		"rol":    user.Role,
+		"nombre": user.Nombre,
+		"email":  user.Email,
+	})
+}
+
+func (h *Handler) SuperAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	if err := h.p.DeleteUser(r.Context(), id); err != nil {
+		jsonErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ─── utility ───
 
 func truncate(s string, max int) string {
